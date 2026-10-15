@@ -277,6 +277,27 @@ Other operations can be scoped with `WithInsertScopes`, `WithUpdateScopes`, and 
 
 When scope data is missing or empty, `ScopeByField`/`ScopeByFieldRequired` add a no-match predicate so queries fail closed. If you need fail-open behavior, use `ScopeByFieldOptional`. To surface configuration mistakes early, `SetScopeDefaults` validates that every default references a registered scope and returns a validation error otherwise.
 
+Each selected scope's WHERE expression and the caller's criteria are separate
+AND groups. OR criteria can narrow a scope but cannot broaden it into another
+Group. Unknown context-selected names also fail closed for select/update/delete.
+Blank required helper names/fields and typed-nil scope data match no rows;
+`ScopeByFieldOptional` preserves its explicit fail-open missing-data behavior.
+
+Register every scope before selecting it, handle `SetScopeDefaults` errors at
+startup, and verify each configured operation has the intended callback. A
+registered custom no-op definition is still a trusted host choice. Repository
+scope data must come from authenticated server context, not unchecked input.
+
+These filters are SQL boundaries, not an IAM layer. Unconfigured repositories,
+`Raw`/`RawTx`, `DB()`, trusted arbitrary query callbacks and explicit
+`WithoutDefaultScopes` remain administrative escape hatches. Deletes may succeed
+with zero matched rows; bulk updates can match only a subset. Host services must
+check authorization and required mutation outcomes. Field scopes do not guard
+inserts or stamp ownership; validate/stamp `Create`, `GetOrCreate` and upsert
+inputs and restrict ownership-changing update columns in the host service.
+All `*Tx` methods use the supplied `bun.IDB`; the caller owns commit/rollback
+and must use the same transaction for every protected read and write.
+
 If you need to propagate the active scope set into other infrastructure (for example, cache decorators), use `repository.ResolveScopeState(ctx, defaults, repository.ScopeOperationSelect)` together with `repository.ScopeDataSnapshot(ctx)` to build deterministic signatures.
 
 For repositories that need explicit tenant/org predicates instead of registered

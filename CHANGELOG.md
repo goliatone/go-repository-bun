@@ -4,8 +4,18 @@
 
 ## <!-- 1 -->🐛 Bug Fixes
 
+- Preserve scopes ([d0ec5e6](https://github.com/goliatone/go-repository-bun/commit/d0ec5e6c4ea90bb52bcf3b1158aa2c6369e96fdc))  - (goliatone)
+
+# [0.16.1](https://github.com/goliatone/go-repository-bun/compare/v0.16.0...v0.16.1) - (2026-06-02)
+
+## <!-- 1 -->🐛 Bug Fixes
+
 - Clear remaining lint findings ([62d1261](https://github.com/goliatone/go-repository-bun/commit/62d1261be04bd39b8d0dbe38f8977a18aafa4ebb))  - (goliatone)
 - Code quality ([6d2e213](https://github.com/goliatone/go-repository-bun/commit/6d2e2137e814b2c27c01d13d87b67e2d3abb9222))  - (goliatone)
+
+## <!-- 12 -->🔖 Releases
+
+- V0.16.1 ([edb6510](https://github.com/goliatone/go-repository-bun/commit/edb65108a5eaf8d630ea790907ecc145efa0a018))  - (goliatone)
 
 ## <!-- 7 -->⚙️ Miscellaneous Tasks
 

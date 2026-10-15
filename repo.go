@@ -402,9 +402,12 @@ func (r *repo[T]) GetTx(ctx context.Context, tx bun.IDB, criteria ...SelectCrite
 
 	q = r.applySelectScopes(ctx, q)
 
-	for _, c := range criteria {
-		q.Apply(c)
-	}
+	q = q.WhereGroup(" AND ", func(q *bun.SelectQuery) *bun.SelectQuery {
+		for _, c := range criteria {
+			q.Apply(c)
+		}
+		return q
+	})
 
 	if err := q.Limit(1).Scan(ctx); err != nil {
 		var zero T
@@ -438,9 +441,12 @@ func (r *repo[T]) ListTx(ctx context.Context, tx bun.IDB, criteria ...SelectCrit
 
 	q = r.applySelectScopes(ctx, q)
 
-	for _, c := range criteria {
-		q.Apply(c)
-	}
+	q = q.WhereGroup(" AND ", func(q *bun.SelectQuery) *bun.SelectQuery {
+		for _, c := range criteria {
+			q.Apply(c)
+		}
+		return q
+	})
 
 	var total int
 	var err error
@@ -464,9 +470,12 @@ func (r *repo[T]) CountTx(ctx context.Context, tx bun.IDB, criteria ...SelectCri
 
 	q = r.applySelectScopes(ctx, q)
 
-	for _, c := range criteria {
-		q.Apply(c)
-	}
+	q = q.WhereGroup(" AND ", func(q *bun.SelectQuery) *bun.SelectQuery {
+		for _, c := range criteria {
+			q.Apply(c)
+		}
+		return q
+	})
 
 	var total int
 	var err error
@@ -858,9 +867,12 @@ func (r *repo[T]) GetByIdentifierTx(ctx context.Context, tx bun.IDB, identifier 
 		q := tx.NewSelect().Model(record)
 		q = r.applySelectScopes(ctx, q)
 
-		for _, c := range criteria {
-			q.Apply(c)
-		}
+		q = q.WhereGroup(" AND ", func(q *bun.SelectQuery) *bun.SelectQuery {
+			for _, c := range criteria {
+				q.Apply(c)
+			}
+			return q
+		})
 
 		q = q.Where(fmt.Sprintf("?TableAlias.%s = ?", column), opt.Value).Limit(1)
 
@@ -891,9 +903,12 @@ func (r *repo[T]) UpdateTx(ctx context.Context, tx bun.IDB, record T, criteria .
 
 	q = r.applyUpdateScopes(ctx, q)
 
-	for _, c := range criteria {
-		q.Apply(c)
-	}
+	q = q.WhereGroup(" AND ", func(q *bun.UpdateQuery) *bun.UpdateQuery {
+		for _, c := range criteria {
+			q.Apply(c)
+		}
+		return q
+	})
 	// TODO: WherePK will auto generate "ws"."id" = '44a3e9dc-0381-37a6-9652-99ea14057af5'
 	// so we can call it with model having the ID and we don't need criteria
 	res, err := q.WherePK().Returning("*").Exec(ctx)
@@ -933,9 +948,12 @@ func (r *repo[T]) UpdateManyTx(ctx context.Context, tx bun.IDB, records []T, cri
 
 	q = r.applyUpdateScopes(ctx, q)
 
-	for _, c := range updateCriteria {
-		q.Apply(c)
-	}
+	q = q.WhereGroup(" AND ", func(q *bun.UpdateQuery) *bun.UpdateQuery {
+		for _, c := range updateCriteria {
+			q.Apply(c)
+		}
+		return q
+	})
 
 	_, err := q.
 		WherePK().
@@ -1086,12 +1104,15 @@ func (r *repo[T]) DeleteWhereTx(ctx context.Context, tx bun.IDB, criteria ...Del
 		q = q.Where("1=1")
 	}
 
-	for _, c := range criteria {
-		if c == nil {
-			continue
+	q = q.WhereGroup(" AND ", func(q *bun.DeleteQuery) *bun.DeleteQuery {
+		for _, c := range criteria {
+			if c == nil {
+				continue
+			}
+			q.Apply(c)
 		}
-		q.Apply(c)
-	}
+		return q
+	})
 	_, err := q.Exec(ctx)
 	return r.mapError(err)
 }
@@ -1115,15 +1136,31 @@ func (r *repo[T]) TableName() string {
 }
 
 func (r *repo[T]) applySelectScopes(ctx context.Context, q *bun.SelectQuery) *bun.SelectQuery {
-	for _, scope := range r.resolveSelectScopes(ctx) {
-		q = scope(q)
+	for _, definition := range r.resolveScopeDefinitions(ctx, ScopeOperationSelect) {
+		if definition.Select == nil {
+			continue
+		}
+		q = q.WhereGroup(" AND ", func(q *bun.SelectQuery) *bun.SelectQuery {
+			for _, criterion := range definition.Select(ctx) {
+				q = criterion(q)
+			}
+			return q
+		})
 	}
 	return q
 }
 
 func (r *repo[T]) applyUpdateScopes(ctx context.Context, q *bun.UpdateQuery) *bun.UpdateQuery {
-	for _, scope := range r.resolveUpdateScopes(ctx) {
-		q = scope(q)
+	for _, definition := range r.resolveScopeDefinitions(ctx, ScopeOperationUpdate) {
+		if definition.Update == nil {
+			continue
+		}
+		q = q.WhereGroup(" AND ", func(q *bun.UpdateQuery) *bun.UpdateQuery {
+			for _, criterion := range definition.Update(ctx) {
+				q = criterion(q)
+			}
+			return q
+		})
 	}
 	return q
 }
@@ -1136,34 +1173,18 @@ func (r *repo[T]) applyInsertScopes(ctx context.Context, q *bun.InsertQuery) *bu
 }
 
 func (r *repo[T]) applyDeleteScopes(ctx context.Context, q *bun.DeleteQuery) *bun.DeleteQuery {
-	for _, scope := range r.resolveDeleteScopes(ctx) {
-		q = scope(q)
+	for _, definition := range r.resolveScopeDefinitions(ctx, ScopeOperationDelete) {
+		if definition.Delete == nil {
+			continue
+		}
+		q = q.WhereGroup(" AND ", func(q *bun.DeleteQuery) *bun.DeleteQuery {
+			for _, criterion := range definition.Delete(ctx) {
+				q = criterion(q)
+			}
+			return q
+		})
 	}
 	return q
-}
-
-func (r *repo[T]) resolveSelectScopes(ctx context.Context) []SelectCriteria {
-	defs := r.resolveScopeDefinitions(ctx, ScopeOperationSelect)
-	var result []SelectCriteria
-	for _, def := range defs {
-		if def.Select == nil {
-			continue
-		}
-		result = append(result, def.Select(ctx)...)
-	}
-	return result
-}
-
-func (r *repo[T]) resolveUpdateScopes(ctx context.Context) []UpdateCriteria {
-	defs := r.resolveScopeDefinitions(ctx, ScopeOperationUpdate)
-	var result []UpdateCriteria
-	for _, def := range defs {
-		if def.Update == nil {
-			continue
-		}
-		result = append(result, def.Update(ctx)...)
-	}
-	return result
 }
 
 func (r *repo[T]) resolveInsertScopes(ctx context.Context) []InsertCriteria {
@@ -1174,18 +1195,6 @@ func (r *repo[T]) resolveInsertScopes(ctx context.Context) []InsertCriteria {
 			continue
 		}
 		result = append(result, def.Insert(ctx)...)
-	}
-	return result
-}
-
-func (r *repo[T]) resolveDeleteScopes(ctx context.Context) []DeleteCriteria {
-	defs := r.resolveScopeDefinitions(ctx, ScopeOperationDelete)
-	var result []DeleteCriteria
-	for _, def := range defs {
-		if def.Delete == nil {
-			continue
-		}
-		result = append(result, def.Delete(ctx)...)
 	}
 	return result
 }
@@ -1207,6 +1216,8 @@ func (r *repo[T]) resolveScopeDefinitions(ctx context.Context, op ScopeOperation
 		}
 		if def, ok := defsMap[name]; ok {
 			defs = append(defs, def)
+		} else {
+			defs = append(defs, noMatchScopeDefinition())
 		}
 	}
 

@@ -861,7 +861,11 @@ func TestRepository_DeleteWhere_WithoutCriteriaBlockedByDefault(t *testing.T) {
 
 	err = userRepo.DeleteWhere(ctx)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unsafe delete prevented")
+	validationErrors, ok := goerrors.GetValidationErrors(err)
+	require.True(t, ok)
+	require.Len(t, validationErrors, 1)
+	assert.Equal(t, "criteria", validationErrors[0].Field)
+	assert.Contains(t, validationErrors[0].Message, "at least one delete criterion is required")
 
 	remainingUsers, err := userRepo.Raw(ctx, "SELECT * FROM test_users")
 	require.NoError(t, err)
@@ -1681,11 +1685,13 @@ func TestRepository_WithRecordLookupResolver_TypeMismatchValidation(t *testing.T
 
 	err := validator.Validate()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "resolver type mismatch")
-
 	validationErrors, hasValidationErrors := goerrors.GetValidationErrors(err)
-	assert.True(t, hasValidationErrors)
-	assert.NotEmpty(t, validationErrors)
+	require.True(t, hasValidationErrors)
+	require.Len(t, validationErrors, 1)
+	assert.Equal(t, "repoOptions.WithRecordLookupResolver", validationErrors[0].Field)
+	assert.Contains(t, validationErrors[0].Message, "resolver type mismatch")
+	assert.Contains(t, validationErrors[0].Message, "*repository.TestUser")
+	assert.Contains(t, validationErrors[0].Message, "*repository.TestCompany")
 }
 
 func TestRepository_WithRecordLookupResolver_TypeMismatchFailsOperations(t *testing.T) {
@@ -1721,7 +1727,11 @@ func TestRepository_WithRecordLookupResolver_TypeMismatchFailsOperations(t *test
 		UpdatedAt: time.Now(),
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "resolver type mismatch")
+	validationErrors, ok := goerrors.GetValidationErrors(err)
+	require.True(t, ok)
+	require.Len(t, validationErrors, 1)
+	assert.Equal(t, "repoOptions.WithRecordLookupResolver", validationErrors[0].Field)
+	assert.Contains(t, validationErrors[0].Message, "resolver type mismatch")
 }
 
 func TestRepository_MustNewRepositoryWithConfig_RecordLookupResolverTypeMismatchPanics(t *testing.T) {

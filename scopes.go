@@ -293,6 +293,9 @@ func scopeByField(scopeName, field string, required bool) ScopeDefinition {
 	scopeName = strings.TrimSpace(scopeName)
 	field = strings.TrimSpace(field)
 	if scopeName == "" || field == "" {
+		if required {
+			return noMatchScopeDefinition()
+		}
 		return ScopeDefinition{}
 	}
 
@@ -329,7 +332,7 @@ func scopeByField(scopeName, field string, required bool) ScopeDefinition {
 
 func scopeFieldValue(ctx context.Context, scopeName string) (string, bool) {
 	val, ok := ScopeData(ctx, scopeName)
-	if !ok {
+	if !ok || isNilValue(val) {
 		return "", false
 	}
 
@@ -658,5 +661,16 @@ func isBlankMapScopeValue(value any) bool {
 		return strings.TrimSpace(v.String()) == ""
 	default:
 		return strings.TrimSpace(fmt.Sprint(v)) == ""
+	}
+}
+
+// Unknown selected scopes and invalid required helpers must not disappear from
+// the query. Inserts deliberately remain host-owned: field scopes do not stamp
+// or authorize ownership on new records.
+func noMatchScopeDefinition() ScopeDefinition {
+	return ScopeDefinition{
+		Select: func(context.Context) []SelectCriteria { return noMatchSelectCriteria() },
+		Update: func(context.Context) []UpdateCriteria { return noMatchUpdateCriteria() },
+		Delete: func(context.Context) []DeleteCriteria { return noMatchDeleteCriteria() },
 	}
 }

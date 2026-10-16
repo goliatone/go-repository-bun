@@ -213,11 +213,11 @@ func TestRequiredScopeCallerORCannotBroaden(t *testing.T) {
 	}
 }
 func TestRequiredScopeUnknownContextFailsClosed(t *testing.T) {
-	for _, operation := range []string{"list", "update", "delete"} {
+	for _, operation := range []string{"list", "count", "get", "direct_id", "identifier", "update", "bulk_update", "delete", "force_delete", "delete_where", "bulk_delete"} {
 		t.Run(operation, func(t *testing.T) {
-			db, _, _, b := scopeFixture(t)
+			db, _, a, b := scopeFixture(t)
 			r := scopeRepo(db)
-			c := repo.WithScopes(context.Background(), "unregistered-group")
+			c := repo.WithScopes(groupContext("Group A"), "unregistered-group")
 			switch operation {
 			case "list":
 				rows, total, err := r.List(c)
@@ -225,15 +225,48 @@ func TestRequiredScopeUnknownContextFailsClosed(t *testing.T) {
 				if total != 0 || len(rows) != 0 {
 					t.Fatalf("unregistered scope ignored: total=%d", total)
 				}
+			case "count":
+				n, err := r.Count(c)
+				scopeMust(t, err)
+				if n != 0 {
+					t.Fatalf("unregistered scope count=%d", n)
+				}
+			case "get", "direct_id", "identifier":
+				var row *scopedResource
+				var err error
+				switch operation {
+				case "get":
+					row, err = r.Get(c, repo.SelectByID(b.ID.String()))
+				case "direct_id":
+					row, err = r.GetByID(c, b.ID.String())
+				case "identifier":
+					row, err = r.GetByIdentifier(c, b.Name)
+				}
+				if !repo.IsRecordNotFound(err) || row != nil {
+					t.Fatalf("unregistered scope returned row=%+v err=%v", row, err)
+				}
 			case "update":
 				copy := *b
 				copy.Value = "tampered"
 				_, _ = r.Update(c, &copy, repo.UpdateColumns("value"))
 				verifyResourceUnchanged(t, db, b)
+			case "bulk_update":
+				aa, bb := *a, *b
+				aa.Value, bb.Value = "tampered-a", "tampered-b"
+				_, err := r.UpdateMany(c, []*scopedResource{&aa, &bb}, repo.UpdateColumns("value"))
+				scopeMust(t, err)
+			case "force_delete":
+				scopeMust(t, r.ForceDelete(c, b))
+			case "delete_where":
+				scopeMust(t, r.DeleteWhere(c, repo.DeleteByID(b.ID.String())))
+			case "bulk_delete":
+				scopeMust(t, r.DeleteMany(c, repo.DeleteByIDs([]string{a.ID.String(), b.ID.String()})))
 			case "delete":
 				scopeMust(t, r.Delete(c, b))
 				verifyResourceUnchanged(t, db, b)
 			}
+			verifyResourceUnchanged(t, db, a)
+			verifyResourceUnchanged(t, db, b)
 		})
 	}
 }

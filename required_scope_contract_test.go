@@ -31,7 +31,7 @@ var openScopeContractDB = func(t *testing.T) *bun.DB {
 	scopeMust(t, err)
 	db.SetMaxOpenConns(4)
 	b := bun.NewDB(db, sqlitedialect.New())
-	t.Cleanup(func() { _ = b.Close() })
+	t.Cleanup(func() { scopeMust(t, b.Close()) })
 	return b
 }
 
@@ -41,6 +41,13 @@ func scopeMust(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+func rollbackScopeTx(t *testing.T, tx bun.Tx) {
+	t.Helper()
+	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+		t.Error(err)
+	}
+}
+
 func scopeRepo(db *bun.DB) repo.Repository[*scopedResource] {
 	return repo.MustNewRepository[*scopedResource](db, repo.ModelHandlers[*scopedResource]{NewRecord: func() *scopedResource { return &scopedResource{} }, GetID: func(r *scopedResource) uuid.UUID { return r.ID }, SetID: func(r *scopedResource, id uuid.UUID) { r.ID = id }, GetIdentifier: func() string { return "name" }, GetIdentifierValue: func(r *scopedResource) string { return r.Name }})
 }
@@ -197,12 +204,16 @@ func TestRequiredScopeCallerORCannotBroaden(t *testing.T) {
 			case "update":
 				copy := *b
 				copy.Value = "tampered"
-				_, _ = r.Update(c, &copy, repo.UpdateColumns("value"), repo.UpdateOrBy("id", "=", b.ID.String()))
+				_, err := r.Update(c, &copy, repo.UpdateColumns("value"), repo.UpdateOrBy("id", "=", b.ID.String()))
+				if !repo.IsSQLExpectedCountViolation(err) {
+					t.Fatalf("expected scoped update to miss, got %v", err)
+				}
 				verifyResourceUnchanged(t, db, b)
 			case "bulk_update":
 				copy := *b
 				copy.Value = "tampered"
-				_, _ = r.UpdateMany(c, []*scopedResource{&copy}, repo.UpdateColumns("value"), repo.UpdateOrBy("id", "=", b.ID.String()))
+				_, err := r.UpdateMany(c, []*scopedResource{&copy}, repo.UpdateColumns("value"), repo.UpdateOrBy("id", "=", b.ID.String()))
+				scopeMust(t, err)
 				verifyResourceUnchanged(t, db, b)
 			case "delete":
 				err := r.DeleteWhere(c, func(q *bun.DeleteQuery) *bun.DeleteQuery { return q.WhereOr("?TableAlias.id = ?", b.ID) })
@@ -248,7 +259,10 @@ func TestRequiredScopeUnknownContextFailsClosed(t *testing.T) {
 			case "update":
 				copy := *b
 				copy.Value = "tampered"
-				_, _ = r.Update(c, &copy, repo.UpdateColumns("value"))
+				_, err := r.Update(c, &copy, repo.UpdateColumns("value"))
+				if !repo.IsSQLExpectedCountViolation(err) {
+					t.Fatalf("expected scoped update to miss, got %v", err)
+				}
 				verifyResourceUnchanged(t, db, b)
 			case "bulk_update":
 				aa, bb := *a, *b
@@ -307,7 +321,7 @@ func TestRequiredScopeConfigurationAndEscapes(t *testing.T) {
 	// Explicit administrative escapes and inserts are deliberately host-owned.
 	rows, total, err = r.List(repo.WithoutDefaultScopes(context.Background()))
 	scopeMust(t, err)
-	if total != 2 {
+	if total != 2 || len(rows) != 2 {
 		t.Fatal("explicit escape changed")
 	}
 	rows, err = r.Raw(context.Background(), "SELECT * FROM repo_scope_resources")
@@ -338,7 +352,7 @@ func TestRequiredScopeTransactionReuse(t *testing.T) {
 				c := groupContext("Group A")
 				tx, err := db.BeginTx(c, nil)
 				scopeMust(t, err)
-				defer tx.Rollback()
+				defer rollbackScopeTx(t, tx)
 				var handle bun.IDB = tx
 				if pointer {
 					handle = &tx
@@ -369,7 +383,7 @@ func TestRequiredScopeTransactionReuse(t *testing.T) {
 					}
 					result = tx.Commit()
 				}()
-				if mode == "panic" && caught != marker {
+				if recovered, ok := caught.(error); mode == "panic" && (!ok || !errors.Is(recovered, marker)) {
 					t.Fatalf("panic changed: %v", caught)
 				}
 				if mode == "error" && !errors.Is(result, marker) {
@@ -439,7 +453,7 @@ func TestRequiredScopeTransactionDeleteAndCreateRollback(t *testing.T) {
 	c := groupContext("Group A")
 	tx, err := db.BeginTx(c, nil)
 	scopeMust(t, err)
-	defer tx.Rollback()
+	defer rollbackScopeTx(t, tx)
 	created := &scopedResource{ID: uuid.New(), GroupID: "Group A", Name: "new-resource", Value: "new-opaque"}
 	_, err = r.CreateTx(c, tx, created)
 	scopeMust(t, err)

@@ -209,8 +209,8 @@ func (r *protectedRepo[T, R]) remove(ctx context.Context, v T, o writeOptions) e
 		if e := r.checkPolicy(ctx); e != nil {
 			return e
 		}
-		q := "DELETE FROM " + r.plan.tableSQL() + " WHERE " + w.predicate.where
-		res, e := tx.ExecContext(ctx, q, w.predicate.args...)
+		q := r.plan.deleteStatement(w.predicate)
+		res, e := tx.ExecContext(ctx, q.text, q.args...)
 		if e != nil {
 			return storageFailure(ctx, e)
 		}

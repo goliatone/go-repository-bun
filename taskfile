@@ -160,7 +160,7 @@ function _go:tool:install {
 
     go_bin=$(_go:bin) || return 1
     _go:quality:prepare_env || return 1
-    echo "Installing ${name} (${target})"
+    echo "Installing ${name} (${target})" >&2
     GOTOOLCHAIN="${GO_TOOLCHAIN}" "${go_bin}" install "${target}" || return 1
     _go:tool:path "${name}" || return 1
 }
@@ -561,6 +561,10 @@ function go:quality:baseline {
     go:fmt:check || return 1
     go:test "$@" || return 1
     go:race "$@" || return 1
+    go:quality:analysis "$@"
+}
+
+function go:quality:analysis {
     go:lint:baseline "$@" || return 1
     go:security:govulncheck "$@" || return 1
     go:security:gosec:baseline "$@" || return 1

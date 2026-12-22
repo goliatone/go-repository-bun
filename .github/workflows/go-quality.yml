@@ -93,5 +93,18 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Run baseline-aware quality gate
-        run: ./taskfile go:quality:baseline
+      - name: Test at the minimum Go version
+        run: |
+          ./taskfile go:fmt:check
+          ./taskfile go:test
+          ./taskfile go:race
+
+      - name: Set up Go for quality tools
+        uses: actions/setup-go@v5
+        with:
+          # The pinned analyzers need Go >= 1.25 and cannot read Go 1.27 export data.
+          go-version: '1.26.x'
+          check-latest: true
+
+      - name: Check lint and security baselines
+        run: ./taskfile go:quality:analysis

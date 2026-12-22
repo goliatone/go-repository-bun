@@ -25,6 +25,12 @@ func (p *storagePlan) reload(pred protectedPredicate) statement {
 	return statement{"SELECT " + p.projection + " FROM " + p.tableSQL() + " WHERE " + pred.where, pred.args}
 }
 
+// Only enrolled identifiers and predicate placeholders belong in the SQL.
+// Scope, identity and revision values travel separately as bound arguments.
+func (p *storagePlan) deleteStatement(pred protectedPredicate) statement {
+	return statement{"DELETE FROM " + p.tableSQL() + " WHERE " + pred.where, pred.args}
+}
+
 // A primary-key statement returns exactly one row or fails. Consume the
 // entire result before reading back so deferred SQLite errors are visible.
 func (r *protectedRepo[T, R]) one(ctx context.Context, tx *sql.Tx, q statement) (result R, err error) {

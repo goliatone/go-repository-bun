@@ -13,7 +13,7 @@ type trustedSQL struct{ db *bun.DB }
 // NewTrustedSQL grants access to unscoped SQL on db. Keep this capability
 // separate from scoped readers and keyed repositories.
 func NewTrustedSQL(db *bun.DB) (TrustedSQL, error) {
-	if db == nil {
+	if !initializedDB(db) {
 		return nil, ErrInvalidModel
 	}
 	return &trustedSQL{db: db}, nil

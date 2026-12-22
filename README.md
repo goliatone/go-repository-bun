@@ -21,13 +21,20 @@ A generic implementation of a data access layer using Go generics and [Bun ORM](
 
 ## Installation
 
+This revision requires **Go 1.26.12 or later**. Modules upgrading from v0.16.2
+may need to update their own `go` directive and build images. This minimum
+includes the standard library fixes for [GO-2025-3849](https://pkg.go.dev/vuln/GO-2025-3849)
+and [GO-2025-4009](https://pkg.go.dev/vuln/GO-2025-4009). Use a maintained
+patch release for both builds and validation.
+
 ```sh
 go get github.com/goliatone/go-repository-bun
 ```
 
 ## Development Quality
 
-This repository uses a taskfile-based Go quality workflow:
+Run the following commands from the module root to install the pinned tools
+and check the package. Refresh existing tool installations after changing Go versions.
 
 ```sh
 ./taskfile go:tools:all
@@ -108,13 +115,17 @@ func markReady(ctx context.Context, db *bun.DB, authorizedGroup string, key Rece
   nil UUIDs are invalid. Integer zero requires an explicit `AllowZero` entry
   naming that column. For an absent scalar key, an optional `Generate`
   callback such as `uuid.NewRandom` runs before insert. A generator and
-  `AllowZero` cannot be combined. Composite keys are
-  assigned by the caller. Database-generated identity keys are unsupported.
+  `AllowZero` cannot be combined. Assign all composite key fields explicitly.
+  Database-generated identity keys and SQL expression types such as `bun.Safe`
+  are unsupported as keys. If more than one row matches the complete scoped
+  key, `Get` returns `ErrMultipleRows`.
 - Obtain scope data from authenticated application context. With no configured
   scopes the repository is unscoped. Missing or blank required data, an
   unknown selected scope, `WithoutDefaultScopes` on a scoped repository, or
   an insert with the wrong owner returns `ErrRequiredScope`. Each owner must
-  be a string or UUID. Supply it on the inserted model.
+  be a string or UUID. Supply it on the inserted model. Create binds the
+  validated key and owner before model hooks run and checks them again on
+  the returned row. A changed key or owner fails the checked write.
 - `List` returns rows and the matching total. Pass `SelectPaginate` for an
   explicit page. Keyed lists append the full primary key in Bun order to
   break ties. For keyless projections choose a deterministic order in the
@@ -147,7 +158,9 @@ func receiptCount(ctx context.Context, tx bun.Tx, queries repository.TrustedSQL,
 `ScanOne` takes a pointer to a scalar or projection. Use `sql.NullString` or
 a nullable pointer for SQL NULL. Scalar results require one column. Check
 `IsRecordNotFound` for zero rows and `errors.Is(err, repository.ErrMultipleRows)`
-for extra rows. Unsupported destination shapes return `ErrInvalidDestination`.
+for extra rows. Each projection column must map to a distinct Bun field.
+Unmapped columns, duplicate field bindings and unsupported destination shapes
+return `ErrInvalidDestination`, including for empty result sets.
 Scan, iteration and close errors leave the destination unchanged. Legacy
 `Raw` and `RawTx` still scan slices of the repository model.
 

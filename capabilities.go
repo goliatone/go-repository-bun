@@ -60,6 +60,7 @@ type Patch[T any] struct {
 }
 
 // Keyed identifies a struct model by the entire Bun primary key.
+// Get reports ErrMultipleRows if the database violates key uniqueness.
 // Every Tx method borrows a transaction. Return errors to its owner for rollback.
 type Keyed[T, K any] interface {
 	Reader[T]
@@ -76,6 +77,7 @@ type Keyed[T, K any] interface {
 // TrustedSQL runs fixed, application-owned SQL. It never applies scopes.
 // Include authorization predicates explicitly and bind all data as arguments.
 // Scan accepts a slice pointer. ScanOne requires exactly one scalar or struct.
+// Each projection column must map to a distinct Bun field, even on an empty result.
 // ExecExpected owns a transaction. Its Tx variant requires outer rollback on error.
 type TrustedSQL interface {
 	Scan(context.Context, any, string, ...any) error

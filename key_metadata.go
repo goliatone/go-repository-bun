@@ -12,8 +12,9 @@ import (
 
 type keyed[T, K any] struct {
 	*reader[T]
-	parts    []keyPart
-	generate func() (K, error)
+	parts     []keyPart
+	generate  func() (K, error)
+	protected []*schema.Field
 }
 
 type keyPart struct {
@@ -39,7 +40,13 @@ func NewKeyed[T, K any](db *bun.DB, options KeyOptions[K]) (Keyed[T, K], error) 
 	if err != nil {
 		return nil, err
 	}
-	return &keyed[T, K]{reader: r, parts: parts, generate: options.Generate}, nil
+	protected := append([]*schema.Field(nil), pks...)
+	for _, s := range r.scopes {
+		if f := r.columns[s.Column]; !f.IsPK {
+			protected = append(protected, f)
+		}
+	}
+	return &keyed[T, K]{reader: r, parts: parts, generate: options.Generate, protected: protected}, nil
 }
 
 func bindKey(pks []*schema.Field, key reflect.Type, allowZero []string) ([]keyPart, error) {
@@ -88,7 +95,7 @@ func bindKey(pks []*schema.Field, key reflect.Type, allowZero []string) ([]keyPa
 }
 
 func validKeyField(f *schema.Field, typ reflect.Type, allowZero bool) bool {
-	if len(f.Index) != 1 || f.StructField.Type != typ || f.AutoIncrement || f.Identity {
+	if len(f.Index) != 1 || f.StructField.Type != typ || f.AutoIncrement || f.Identity || isExpression(typ) {
 		return false
 	}
 	if integer(typ) {

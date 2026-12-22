@@ -4,16 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/schema"
 )
 
 type resultTarget struct {
 	dest       reflect.Value
 	element    reflect.Type
 	one        bool
-	projection bool
+	projection *schema.Table
 }
 
 func scanTarget(db *bun.DB, dest any, one bool) (resultTarget, error) {
@@ -39,7 +41,7 @@ func scanTarget(db *bun.DB, dest any, one bool) (resultTarget, error) {
 	if table == nil || len(table.FieldMap) == 0 {
 		return resultTarget{}, ErrInvalidDestination
 	}
-	t.projection = true
+	t.projection = table
 	return t, nil
 }
 
@@ -67,18 +69,34 @@ func (t resultTarget) query(ctx context.Context, db *bun.DB, handle bun.IDB, que
 	return t.read(ctx, db, rows)
 }
 
+// Check even empty results before scanning. Bun accepts alternate column
+// names and may silently discard unmapped columns. Neither should permit
+// an incomplete or overwritten projection to appear successful.
+func (t resultTarget) accepts(columns []string) bool {
+	if t.projection == nil {
+		return len(columns) == 1
+	}
+	seen := make([][]int, 0, len(columns))
+	for _, name := range columns {
+		field := t.projection.LookupField(name)
+		if field == nil || slices.ContainsFunc(seen, func(index []int) bool { return slices.Equal(index, field.Index) }) {
+			return false
+		}
+		seen = append(seen, field.Index)
+	}
+	return len(seen) > 0
+}
+
 // Stage fresh elements, including pointers and backing arrays, until every
 // scan, iteration and close succeeds. Never reuse caller-owned slice capacity.
 func (t resultTarget) read(ctx context.Context, db *bun.DB, rows *sql.Rows) (reflect.Value, error) {
 	var staged reflect.Value
-	if !t.projection {
-		columns, err := rows.Columns()
-		if err != nil {
-			return staged, MapDatabaseError(err, DetectDriver(db))
-		}
-		if len(columns) != 1 {
-			return staged, ErrInvalidDestination
-		}
+	columns, err := rows.Columns()
+	if err != nil {
+		return staged, MapDatabaseError(err, DetectDriver(db))
+	}
+	if !t.accepts(columns) {
+		return staged, ErrInvalidDestination
 	}
 	if !t.one {
 		staged = reflect.MakeSlice(t.dest.Type(), 0, 0)
@@ -109,7 +127,7 @@ func (t resultTarget) read(ctx context.Context, db *bun.DB, rows *sql.Rows) (ref
 func (t resultTarget) scanRow(ctx context.Context, db *bun.DB, rows *sql.Rows) (reflect.Value, error) {
 	// Bun delegates scalars (including nullable pointers) to database/sql
 	// and maps struct columns through the dialect's metadata.
-	if t.projection && t.element.Kind() == reflect.Pointer {
+	if t.projection != nil && t.element.Kind() == reflect.Pointer {
 		obj := reflect.New(t.element.Elem())
 		return obj, db.ScanRow(ctx, rows, obj.Interface())
 	}

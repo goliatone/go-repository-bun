@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/uptrace/bun"
 )
@@ -37,6 +38,10 @@ func checked(ctx context.Context, db *bun.DB, handle bun.IDB, expected int64, ex
 		err = db.RunInTx(ctx, nil, func(_ context.Context, tx bun.Tx) error { return run(tx) })
 	} else {
 		err = run(handle)
+	}
+	// Preserve validation errors from a returned insert as non-driver errors.
+	if errors.Is(err, ErrRequiredScope) || errors.Is(err, ErrInvalidKey) {
+		return err
 	}
 	return MapDatabaseError(err, DetectDriver(db))
 }

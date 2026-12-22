@@ -52,10 +52,24 @@ func newReader[T any](db *bun.DB, scopes []FieldScope) (*reader[T], error) {
 	return r, nil
 }
 
+// The zero value of bun.DB has a nil embedded state. Accessing even its
+// promoted DB field panics until bun.NewDB has initialized it.
+func initializedDB(db *bun.DB) (ok bool) {
+	if db == nil {
+		return false
+	}
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	return db.DB != nil && db.Dialect() != nil
+}
+
 // Bun may panic on malformed model tags during metadata registration.
 // Keep that boundary separate from application hooks and query execution.
 func modelTable(db *bun.DB, typ reflect.Type) (table *schema.Table) {
-	if db == nil || typ.Kind() != reflect.Struct {
+	if typ.Kind() != reflect.Struct || !initializedDB(db) {
 		return nil
 	}
 	defer func() {
@@ -66,8 +80,18 @@ func modelTable(db *bun.DB, typ reflect.Type) (table *schema.Table) {
 	return db.Table(typ)
 }
 
+// An identifier or raw expression can have an underlying string type. Bun
+// renders it as SQL, so it cannot serve as an ordinary identity value.
+func isExpression(typ reflect.Type) bool {
+	return reflect.PointerTo(typ).Implements(reflect.TypeFor[schema.QueryAppender]())
+}
+
 func isOwnerField(f *schema.Field) bool {
-	return f != nil && len(f.Index) == 1 && (f.StructField.Type.Kind() == reflect.String || f.StructField.Type == reflect.TypeFor[uuid.UUID]())
+	if f == nil || len(f.Index) != 1 {
+		return false
+	}
+	typ := f.StructField.Type
+	return !isExpression(typ) && (typ.Kind() == reflect.String || typ == reflect.TypeFor[uuid.UUID]())
 }
 
 type restriction struct {

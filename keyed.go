@@ -23,17 +23,26 @@ func (r *keyed[T, K]) GetTx(ctx context.Context, tx bun.IDB, key K) (T, error) {
 }
 
 func (r *keyed[T, K]) get(ctx context.Context, db bun.IDB, key K) (T, error) {
-	var row, zero T
+	var zero T
+	var rows []T
 	conditions, err := r.conditions(ctx, ScopeOperationSelect, key)
 	if err != nil {
 		return zero, err
 	}
-	q := db.NewSelect().Model(&row)
+	// Keep a single model for Bun hooks and scan at most two matches.
+	q := db.NewSelect().Model(new(T)).Limit(2)
 	conditions.apply(q.QueryBuilder(), r.table.Alias+".")
-	if err = q.Scan(ctx); err != nil {
+	if err = q.Scan(ctx, &rows); err != nil {
 		return zero, MapDatabaseError(err, DetectDriver(r.db))
 	}
-	return row, nil
+	switch len(rows) {
+	case 0:
+		return zero, MapDatabaseError(sql.ErrNoRows, DetectDriver(r.db))
+	case 1:
+		return rows[0], nil
+	default:
+		return zero, ErrMultipleRows
+	}
 }
 
 func (r *keyed[T, K]) Create(ctx context.Context, row T) (T, error) {
@@ -54,12 +63,41 @@ func (r *keyed[T, K]) create(ctx context.Context, db bun.IDB, row T) (T, error) 
 		return zero, err
 	}
 	err := checked(ctx, r.db, db, 1, func(tx bun.IDB) (sql.Result, error) {
-		return tx.NewInsert().Model(&row).Returning("*").Exec(ctx)
+		// Capture immutable values before Bun runs model hooks. Keep hooks for
+		// the remaining columns, including generated defaults.
+		q := tx.NewInsert().Model(&row).Returning("*")
+		v := reflect.ValueOf(row)
+		for _, f := range r.protected {
+			q.Value(f.Name, "?", v.FieldByIndex(f.Index).Interface())
+		}
+		result, err := q.Exec(ctx)
+		if err != nil {
+			return nil, err
+		}
+		// A model hook can also cause Bun to omit a column with a database
+		// default. Verify RETURNING before the checked write can commit.
+		if err = r.verifyIdentity(v, reflect.ValueOf(row)); err != nil {
+			return nil, err
+		}
+		return result, nil
 	})
 	if err != nil {
 		return zero, err
 	}
 	return row, nil
+}
+
+func (r *keyed[T, K]) verifyIdentity(before, after reflect.Value) error {
+	for _, f := range r.protected {
+		if before.FieldByIndex(f.Index).Equal(after.FieldByIndex(f.Index)) {
+			continue
+		}
+		if f.IsPK {
+			return ErrInvalidKey
+		}
+		return ErrRequiredScope
+	}
+	return nil
 }
 
 func (r *keyed[T, K]) Update(ctx context.Context, key K, patch Patch[T]) error {

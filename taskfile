@@ -761,41 +761,24 @@ function version:check {
 ## @arg 1 {string} [level=patch]
 ##        Accepted major, minor, patch
 function release {
-    local tag
-    local level
-    local message
+    local level=${1:-patch}
+    local tag message
 
-    # Fetch all changes from origin
-    git fetch --all
-    # Make sure we have the latest version file
-    git checkout origin/main -- ".version"
-
-    # Pull tags to make sure we have
-    git pull --tags -f
-
-    level=${1:-"patch"}
-
-    # Bump our version
-    tag=$(version:bump "${level}")
-
-    # Set message: default to New major|minor|patch release: vx.x.x
+    git pull --ff-only --tags || return 1
+    tag=$(version:bump "${level}") || return 1
     message=${2:-"New ${level} release: v${tag}"}
 
-    # Generate changelog
-    git cliff --output CHANGELOG.md
+    if git rev-parse -q --verify "refs/tags/v${tag}" >/dev/null; then
+        echo "Release tag already exists: v${tag}" >&2
+        return 1
+    fi
 
-    # Update version file
-    version:set "${tag}"
-
-    # Add updated version file to git
-    git add "${VERSION_FILE}" CHANGELOG.md
-    git commit -m "release: v${tag}"
-
-    # Create a new tag
-    git tag -a "v${tag}" -m "${message}"
-
-    # Push tags and trigger release 🚀 🥳
-    git push --follow-tags
+    git cliff --tag "v${tag}" --output CHANGELOG.md || return 1
+    version:set "${tag}" || return 1
+    git add "${VERSION_FILE}" CHANGELOG.md || return 1
+    git commit -m "release: v${tag}" --only -- "${VERSION_FILE}" CHANGELOG.md || return 1
+    git tag -a "v${tag}" -m "${message}" || return 1
+    git push --atomic --no-follow-tags origin HEAD "refs/tags/v${tag}"
 }
 
 ##########################################

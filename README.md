@@ -21,11 +21,14 @@ A generic implementation of a data access layer using Go generics and [Bun ORM](
 
 ## Installation
 
-This revision requires **Go 1.26.12 or later**. Modules upgrading from v0.16.2
-may need to update their own `go` directive and build images. This minimum
-includes the standard library fixes for [GO-2025-3849](https://pkg.go.dev/vuln/GO-2025-3849)
-and [GO-2025-4009](https://pkg.go.dev/vuln/GO-2025-4009). Use a maintained
-patch release for both builds and validation.
+This revision requires **Go 1.26.0 or later**. Applications already declaring
+Go 1.26.0 or newer can keep their `go` directive. When upgrading from v0.16.2
+on an older Go version, update the module, workspace and builders as needed.
+
+Go 1.26.0 includes the fixes for [GO-2025-3849](https://pkg.go.dev/vuln/GO-2025-3849)
+and [GO-2025-4009](https://pkg.go.dev/vuln/GO-2025-4009). Later patches fix
+other standard library vulnerabilities. Build production binaries with a
+current security patch and scan them with your application's own toolchain.
 
 ```sh
 go get github.com/goliatone/go-repository-bun
@@ -33,20 +36,29 @@ go get github.com/goliatone/go-repository-bun
 
 ## Development Quality
 
-Run the following commands from the module root to install the pinned tools
-and check the package. Refresh existing tool installations after changing Go versions.
+The `toolchain go1.26.12` directive suggests Go 1.26.12 when working in this
+module. Applications that import the library [select their own toolchain](https://go.dev/doc/toolchain).
+
+CI pins lint and quality checks to **Go 1.26.12**. A separate compatibility
+job runs `go test -mod=readonly ./...` on **Go 1.26.0** with toolchain
+switching disabled. To reproduce that job locally, run
+`GOWORK=off GOTOOLCHAIN=go1.26.0 go test -mod=readonly ./...`.
+
+Run the quality checks from the module root. The formatting tasks use the
+selected toolchain’s `gofmt`. Refresh the tools after changing Go versions.
 
 ```sh
+export GOWORK=off GOTOOLCHAIN=go1.26.12
 ./taskfile go:tools:all
-./taskfile go:fmt:check
-./taskfile go:test
-./taskfile go:lint:baseline
+bash tools/quality/format_test.sh
 ./taskfile go:quality:baseline
 ```
 
 `golangci-lint`, `govulncheck`, and `gosec` are managed through `./taskfile`.
-Existing lint and security findings are tracked in `ops/quality/baselines/` so
-new work can be checked without requiring a full backlog cleanup first.
+The baseline job runs on matching pushes to `main` and manual workflow runs.
+It checks formatting, tests and races, then compares lint and `gosec` results
+with `ops/quality/baselines/`.
+`govulncheck` runs without a baseline and fails the gate on reachable vulnerabilities.
 
 ## Usage
 

@@ -250,11 +250,17 @@ function go:tools:all {
     go:tools:gosec || return 1
 }
 
+# The go command can select a different toolchain from the one on PATH.
+function _go:gofmt {
+    local go_bin go_root
+    go_bin=$(_go:bin) || return 1
+    go_root=$("${go_bin}" env GOROOT) || return 1
+    "${go_root}/bin/gofmt" "$@"
+}
+
 function go:fmt {
-    local gofmt_bin
     local -a files=()
 
-    gofmt_bin="$(dirname "$(_go:bin)")/gofmt"
     while IFS= read -r file; do
         if [ -n "${file}" ]; then
             files+=("${file}")
@@ -265,7 +271,7 @@ function go:fmt {
         return 0
     fi
 
-    "${gofmt_bin}" -w "${files[@]}"
+    _go:gofmt -w "${files[@]}"
 }
 
 function go:fix {
@@ -283,11 +289,9 @@ function go:fix {
 }
 
 function go:fmt:check {
-    local gofmt_bin
     local -a files=()
     local unformatted
 
-    gofmt_bin="$(dirname "$(_go:bin)")/gofmt"
     while IFS= read -r file; do
         if [ -n "${file}" ]; then
             files+=("${file}")
@@ -298,7 +302,7 @@ function go:fmt:check {
         return 0
     fi
 
-    unformatted="$("${gofmt_bin}" -l "${files[@]}")"
+    unformatted=$(_go:gofmt -l "${files[@]}") || return 1
     if [ -n "${unformatted}" ]; then
         echo "The following Go files need formatting:"
         echo "${unformatted}"

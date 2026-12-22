@@ -1,6 +1,8 @@
 module github.com/goliatone/go-repository-bun
 
-go 1.26.12
+go 1.26.0
+
+toolchain go1.26.12
 
 require (
 	github.com/goliatone/go-errors v0.12.0

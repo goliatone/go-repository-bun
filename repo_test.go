@@ -1593,47 +1593,50 @@ func TestRepository_RecordLookupResolver_RespectsSelectScopes(t *testing.T) {
 		Select: []string{tenantScope},
 	}))
 
+	// Bun writes SQLite timestamps at microsecond precision.
+	initial := time.Date(2025, time.January, 2, 3, 4, 5, 123456000, time.UTC)
 	tenantCompany := &TestCompany{
 		ID:         uuid.New(),
 		Name:       "Tenant Co",
 		Identifier: "tenant-co-resolver-scope",
-		CreatedAt:  time.Now(),
-		UpdatedAt:  time.Now(),
+		CreatedAt:  initial,
+		UpdatedAt:  initial,
 	}
 	otherCompany := &TestCompany{
 		ID:         uuid.New(),
 		Name:       "Other Co",
 		Identifier: "other-co-resolver-scope",
-		CreatedAt:  time.Now(),
-		UpdatedAt:  time.Now(),
+		CreatedAt:  initial,
+		UpdatedAt:  initial,
 	}
 	_, err := companyRepo.CreateTx(ctx, db, tenantCompany)
 	require.NoError(t, err)
 	_, err = companyRepo.CreateTx(ctx, db, otherCompany)
 	require.NoError(t, err)
 
+	// Without the tenant scope, the resolver's ID ordering would select the other user.
 	tenantUser := &TestUser{
-		ID:        uuid.New(),
+		ID:        uuid.MustParse("00000000-0000-0000-0000-000000000002"),
 		Name:      "Scoped Resolver Name",
 		Email:     "scope.tenant@example.com",
 		CompanyID: tenantCompany.ID,
-		CreatedAt: time.Now().Add(-1 * time.Hour),
-		UpdatedAt: time.Now().Add(-1 * time.Hour),
+		CreatedAt: initial,
+		UpdatedAt: initial,
 	}
 	otherUser := &TestUser{
-		ID:        uuid.New(),
+		ID:        uuid.MustParse("00000000-0000-0000-0000-000000000001"),
 		Name:      tenantUser.Name,
 		Email:     "scope.other@example.com",
 		CompanyID: otherCompany.ID,
-		CreatedAt: time.Now().Add(-1 * time.Hour),
-		UpdatedAt: time.Now().Add(-1 * time.Hour),
+		CreatedAt: initial,
+		UpdatedAt: initial,
 	}
 	_, err = userRepo.CreateTx(ctx, db, tenantUser)
 	require.NoError(t, err)
 	_, err = userRepo.CreateTx(ctx, db, otherUser)
 	require.NoError(t, err)
 
-	updatedAt := time.Now()
+	updatedAt := initial.Add(time.Hour)
 	scopeCtx := WithScopeData(ctx, tenantScope, tenantCompany.ID)
 	upserted, err := userRepo.Upsert(scopeCtx, &TestUser{
 		Name:      tenantUser.Name,
@@ -1649,8 +1652,8 @@ func TestRepository_RecordLookupResolver_RespectsSelectScopes(t *testing.T) {
 	reloadedOther, err := userRepo.GetByID(unscopedCtx, otherUser.ID.String())
 	require.NoError(t, err)
 
-	assert.True(t, reloadedTenant.UpdatedAt.Equal(updatedAt))
-	assert.False(t, reloadedOther.UpdatedAt.Equal(updatedAt))
+	assert.Equal(t, updatedAt, reloadedTenant.UpdatedAt.UTC())
+	assert.Equal(t, initial, reloadedOther.UpdatedAt.UTC())
 }
 
 func TestRepository_WithRecordLookupResolver_TypeMismatchValidation(t *testing.T) {

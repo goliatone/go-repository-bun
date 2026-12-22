@@ -76,6 +76,8 @@ type Keyed[T, K any] interface {
 
 // TrustedSQL runs fixed, application-owned SQL. It never applies scopes.
 // Include authorization predicates explicitly and bind all data as arguments.
+// Direct arguments and scan destinations must not declare protected fields.
+// The caller must keep protected data out of SQL and untagged values.
 // Scan accepts a slice pointer. ScanOne requires exactly one scalar or struct.
 // Each projection column must map to a distinct Bun field, even on an empty result.
 // ExecExpected owns a transaction. Its Tx variant requires outer rollback on error.

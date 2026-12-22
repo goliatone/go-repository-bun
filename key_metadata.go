@@ -26,12 +26,16 @@ type keyPart struct {
 // NewKeyed maps K to the complete primary key of struct T. Use the identical
 // scalar type for one column. For composite keys, tag every exported key
 // field with its exact bun column name. Field order in K is immaterial.
+// Neither the model nor the key may declare protected fields.
 func NewKeyed[T, K any](db *bun.DB, options KeyOptions[K]) (Keyed[T, K], error) {
 	r, err := newReader[T](db, options.Scopes)
 	if err != nil {
 		return nil, err
 	}
 	key := reflect.TypeFor[K]()
+	if blocksLegacyModel(key) {
+		return nil, ErrInvalidKey
+	}
 	pks := r.table.PKs
 	if len(pks) == 0 || (options.Generate != nil && (len(pks) > 1 || len(options.AllowZero) > 0)) {
 		return nil, ErrInvalidKey

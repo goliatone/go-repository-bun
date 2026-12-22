@@ -34,6 +34,10 @@ func scanTarget(db *bun.DB, dest any, one bool) (resultTarget, error) {
 	if typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
 	}
+	// A tagged struct can also implement sql.Scanner.
+	if blocksLegacyModel(typ) {
+		return resultTarget{}, ErrInvalidDestination
+	}
 	if scalar(typ) {
 		return t, nil
 	}

@@ -20,6 +20,7 @@ type reader[T any] struct {
 
 // NewReader builds a read-only repository for a Bun struct, including a
 // projection with no primary key. Each configured scope is mandatory.
+// Models with protected fields require a checked repository.
 func NewReader[T any](db *bun.DB, scopes ...FieldScope) (Reader[T], error) {
 	r, err := newReader[T](db, scopes)
 	if err != nil {
@@ -29,7 +30,11 @@ func NewReader[T any](db *bun.DB, scopes ...FieldScope) (Reader[T], error) {
 }
 
 func newReader[T any](db *bun.DB, scopes []FieldScope) (*reader[T], error) {
-	table := modelTable(db, reflect.TypeFor[T]())
+	typ := reflect.TypeFor[T]()
+	if blocksLegacyModel(typ) {
+		return nil, ErrInvalidModel
+	}
+	table := modelTable(db, typ)
 	if table == nil || table.Name == "" || len(table.Fields) == 0 {
 		return nil, ErrInvalidModel
 	}

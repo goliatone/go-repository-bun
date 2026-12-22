@@ -22,7 +22,7 @@ A generic implementation of a data access layer using Go generics and [Bun ORM](
 ## Installation
 
 This revision requires **Go 1.26.0 or later**. Applications already declaring
-Go 1.26.0 or newer can keep their `go` directive. When upgrading from v0.16.2
+Go 1.26.0 or newer can keep their `go` directive. When upgrading from v0.17.0
 on an older Go version, update the module, workspace and builders as needed.
 
 Go 1.26.0 includes the fixes for [GO-2025-3849](https://pkg.go.dev/vuln/GO-2025-3849)
@@ -83,6 +83,11 @@ defaults unchanged. See the [runnable SQLite examples](capabilities_example_test
 | `NewReader[T](db, scopes...)` | List and count a struct or keyless projection | Every configured field scope is required |
 | `NewKeyed[T, K](db, options)` | Reader plus create, get, partial update and delete | Every configured field scope is required, including on insert |
 | `NewTrustedSQL(db)` | Independent projections, scalars and specialized statements | Caller supplies every authorization predicate |
+
+Use a [checked repository](#checked-field-encryption-on-sqlite) for protected
+fields. `NewReader` and `NewKeyed` reject models with protected or malformed
+`encrypt` declarations. The same rule applies to composite keys. Fields with
+no declaration or the exact skip tag `encrypt:"-"` remain eligible.
 
 #### Required owners and exact keys
 
@@ -156,6 +161,13 @@ func markReady(ctx context.Context, db *bun.DB, authorizedGroup string, key Rece
 Keep `TrustedSQL` in the data-access layer. It does not read scope context,
 parse SQL, or add predicates. Use one fixed statement per call with Bun
 placeholders for values. Never accept SQL fragments or identifiers from input.
+
+`TrustedSQL` checks the types of direct arguments and scan destinations for
+protected or malformed `encrypt` declarations before executing SQL. It returns
+`ErrInvalidModel` for such arguments and `ErrInvalidDestination` for such
+destinations. It cannot identify protected tables in SQL, values hidden behind
+interfaces or wrappers, or fields passed separately as scalars. Keep protected
+data on the checked repository path.
 
 ```go
 func receiptCount(ctx context.Context, tx bun.Tx, queries repository.TrustedSQL, authorizedGroup string) (int, error) {

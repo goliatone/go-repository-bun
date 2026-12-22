@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"reflect"
 	"strings"
 
 	"github.com/uptrace/bun"
@@ -17,6 +18,20 @@ func NewTrustedSQL(db *bun.DB) (TrustedSQL, error) {
 		return nil, ErrInvalidModel
 	}
 	return &trustedSQL{db: db}, nil
+}
+
+// Bun can bind named parameters directly from a struct. Check arguments
+// before formatting a statement or opening a transaction.
+func validateStatement(query string, args []any) error {
+	if strings.TrimSpace(query) == "" {
+		return ErrInvalidStatement
+	}
+	for _, arg := range args {
+		if blocksLegacyModel(reflect.TypeOf(arg)) {
+			return ErrInvalidModel
+		}
+	}
+	return nil
 }
 
 func (s *trustedSQL) Scan(ctx context.Context, dest any, query string, args ...any) error {
@@ -42,8 +57,8 @@ func (s *trustedSQL) ScanOneTx(ctx context.Context, tx bun.IDB, dest any, query 
 }
 
 func (s *trustedSQL) scan(ctx context.Context, handle bun.IDB, one bool, dest any, query string, args []any) error {
-	if strings.TrimSpace(query) == "" {
-		return ErrInvalidStatement
+	if err := validateStatement(query, args); err != nil {
+		return err
 	}
 	target, err := scanTarget(s.db, dest, one)
 	if err != nil {
@@ -69,8 +84,8 @@ func (s *trustedSQL) ExecTx(ctx context.Context, tx bun.IDB, query string, args 
 }
 
 func (s *trustedSQL) exec(ctx context.Context, handle bun.IDB, query string, args []any) (sql.Result, error) {
-	if strings.TrimSpace(query) == "" {
-		return nil, ErrInvalidStatement
+	if err := validateStatement(query, args); err != nil {
+		return nil, err
 	}
 	result, err := handle.NewRaw(query, args...).Exec(ctx)
 	if err != nil {
@@ -91,8 +106,11 @@ func (s *trustedSQL) ExecExpectedTx(ctx context.Context, tx bun.IDB, expected in
 }
 
 func (s *trustedSQL) execExpected(ctx context.Context, handle bun.IDB, expected int64, query string, args []any) error {
-	if expected < 0 || strings.TrimSpace(query) == "" {
+	if expected < 0 {
 		return ErrInvalidStatement
+	}
+	if err := validateStatement(query, args); err != nil {
+		return err
 	}
 	return checked(ctx, s.db, handle, expected, func(tx bun.IDB) (sql.Result, error) {
 		return tx.NewRaw(query, args...).Exec(ctx)

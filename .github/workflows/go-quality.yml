@@ -36,20 +36,50 @@ permissions:
   contents: read
   pull-requests: read
 
+env:
+  GO_MIN_VERSION: '1.26.0'
+  GO_QUALITY_VERSION: '1.26.12'
+  GOTOOLCHAIN: local
+  GOWORK: 'off'
+
 jobs:
+  minimum-go:
+    name: Minimum Go Compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_MIN_VERSION }}
+
+      - name: Verify module directives and minimum compiler
+        run: |
+          grep -Fx "go $GO_MIN_VERSION" go.mod
+          grep -Fx "toolchain go$GO_QUALITY_VERSION" go.mod
+          test "$(go env GOVERSION)" = "go$GO_MIN_VERSION"
+
+      - name: Test with the minimum Go version
+        run: go test -mod=readonly ./...
+
+      - name: Check formatting and races at the minimum Go version
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          ./taskfile go:fmt:check
+          go test -race -mod=readonly ./...
+
   lint-pr:
     name: Lint New Issues
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version: ${{ env.GO_QUALITY_VERSION }}
 
       - name: Run golangci-lint on new issues
         uses: golangci/golangci-lint-action@v9
@@ -64,14 +94,14 @@ jobs:
     continue-on-error: true
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version: ${{ env.GO_QUALITY_VERSION }}
 
       - name: Run full golangci-lint backlog report
         uses: golangci/golangci-lint-action@v9
@@ -84,27 +114,17 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version: ${{ env.GO_QUALITY_VERSION }}
 
-      - name: Test at the minimum Go version
+      - name: Run baseline-aware quality gate
         run: |
-          ./taskfile go:fmt:check
-          ./taskfile go:test
-          ./taskfile go:race
-
-      - name: Set up Go for quality tools
-        uses: actions/setup-go@v5
-        with:
-          # The pinned analyzers need Go >= 1.25 and cannot read Go 1.27 export data.
-          go-version: '1.26.x'
-          check-latest: true
-
-      - name: Check lint and security baselines
-        run: ./taskfile go:quality:analysis
+          test "$(go env GOVERSION)" = "go$GO_QUALITY_VERSION"
+          bash tools/quality/format_test.sh
+          ./taskfile go:quality:baseline

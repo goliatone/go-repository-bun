@@ -207,8 +207,8 @@ func TestRequiredScopeCallerORCannotBroaden(t *testing.T) {
 				copy := *b
 				copy.Value = "tampered"
 				_, err := r.Update(c, &copy, repo.UpdateColumns("value"), repo.UpdateOrBy("id", "=", b.ID.String()))
-				if err == nil {
-					t.Fatal("cross-group update succeeded")
+				if !repo.IsSQLExpectedCountViolation(err) {
+					t.Fatalf("expected scoped update to miss, got %v", err)
 				}
 				verifyResourceUnchanged(t, db, b)
 			case "bulk_update":
@@ -262,8 +262,8 @@ func TestRequiredScopeUnknownContextFailsClosed(t *testing.T) {
 				copy := *b
 				copy.Value = "tampered"
 				_, err := r.Update(c, &copy, repo.UpdateColumns("value"))
-				if err == nil {
-					t.Fatal("cross-group update succeeded")
+				if !repo.IsSQLExpectedCountViolation(err) {
+					t.Fatalf("expected scoped update to miss, got %v", err)
 				}
 				verifyResourceUnchanged(t, db, b)
 			case "bulk_update":

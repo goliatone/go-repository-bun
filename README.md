@@ -21,25 +21,44 @@ A generic implementation of a data access layer using Go generics and [Bun ORM](
 
 ## Installation
 
+This revision requires **Go 1.26.0 or later**. Applications already declaring
+Go 1.26.0 or newer can keep their `go` directive. When upgrading from v0.17.0
+on an older Go version, update the module, workspace and builders as needed.
+
+Go 1.26.0 includes the fixes for [GO-2025-3849](https://pkg.go.dev/vuln/GO-2025-3849)
+and [GO-2025-4009](https://pkg.go.dev/vuln/GO-2025-4009). Later patches fix
+other standard library vulnerabilities. Build production binaries with a
+current security patch and scan them with your application's own toolchain.
+
 ```sh
 go get github.com/goliatone/go-repository-bun
 ```
 
 ## Development Quality
 
-This repository uses a taskfile-based Go quality workflow:
+The `toolchain go1.26.12` directive suggests Go 1.26.12 when working in this
+module. Applications that import the library [select their own toolchain](https://go.dev/doc/toolchain).
+
+CI pins lint and quality checks to **Go 1.26.12**. A separate compatibility
+job runs `go test -mod=readonly ./...` on **Go 1.26.0** with toolchain
+switching disabled. To reproduce that job locally, run
+`GOWORK=off GOTOOLCHAIN=go1.26.0 go test -mod=readonly ./...`.
+
+Run the quality checks from the module root. The formatting tasks use the
+selected toolchain’s `gofmt`. Refresh the tools after changing Go versions.
 
 ```sh
+export GOWORK=off GOTOOLCHAIN=go1.26.12
 ./taskfile go:tools:all
-./taskfile go:fmt:check
-./taskfile go:test
-./taskfile go:lint:baseline
+bash tools/quality/format_test.sh
 ./taskfile go:quality:baseline
 ```
 
 `golangci-lint`, `govulncheck`, and `gosec` are managed through `./taskfile`.
-Existing lint and security findings are tracked in `ops/quality/baselines/` so
-new work can be checked without requiring a full backlog cleanup first.
+The baseline job runs on matching pushes to `main` and manual workflow runs.
+It checks formatting, tests and races, then compares lint and `gosec` results
+with `ops/quality/baselines/`.
+`govulncheck` runs without a baseline and fails the gate on reachable vulnerabilities.
 
 ## Usage
 
@@ -52,6 +71,134 @@ import (
     "github.com/google/uuid"
 )
 ```
+
+### Choosing a repository
+
+Use `Repository[T]` for the existing UUID handlers, resolvers and bulk methods.
+The following opt-in constructors leave that interface and its pagination
+defaults unchanged. See the [runnable SQLite examples](capabilities_example_test.go).
+
+| Constructor | Use it for | Scope |
+| --- | --- | --- |
+| `NewReader[T](db, scopes...)` | List and count a struct or keyless projection | Every configured field scope is required |
+| `NewKeyed[T, K](db, options)` | Reader plus create, get, partial update and delete | Every configured field scope is required, including on insert |
+| `NewTrustedSQL(db)` | Independent projections, scalars and specialized statements | Caller supplies every authorization predicate |
+
+Use a [checked repository](#checked-field-encryption-on-sqlite) for protected
+fields. `NewReader` and `NewKeyed` reject models with protected or malformed
+`encrypt` declarations. The same rule applies to composite keys. Fields with
+no declaration or the exact skip tag `encrypt:"-"` remain eligible.
+
+#### Required owners and exact keys
+
+Use a struct value for `T`. A single key uses the field's Go type, such as
+`string`, `int64` or `uuid.UUID`. For a composite key, map each component
+explicitly. This example uses a synthetic table.
+
+```go
+type Receipt struct {
+    bun.BaseModel `bun:"table:sample_receipts,alias:r"`
+    Group     string `bun:"group_id,pk"`
+    Operation string `bun:"operation,pk"`
+    Actor     string `bun:"actor,pk"`
+    Value     string
+    Version   int64
+}
+
+type ReceiptKey struct {
+    Actor     string `bun:"actor"`
+    Group     string `bun:"group_id"`
+    Operation string `bun:"operation"`
+}
+
+func markReady(ctx context.Context, db *bun.DB, authorizedGroup string, key ReceiptKey, version int64) error {
+    r, err := repository.NewKeyed[Receipt](db, repository.KeyOptions[ReceiptKey]{
+        Scopes: []repository.FieldScope{{Name: "group", Column: "group_id"}},
+    })
+    if err != nil {
+        return err
+    }
+    ctx = repository.WithScopeData(ctx, "group", authorizedGroup)
+    return r.Update(ctx, key, repository.Patch[Receipt]{
+        Columns:  []string{"value"},
+        Values:   Receipt{Value: "ready"},
+        Revision: &repository.Revision{Column: "version", Expected: version},
+    })
+}
+```
+
+- Declare every key and owner on the model as a direct field with a canonical
+  Bun column name. Match the actual database primary key. Blank strings and
+  nil UUIDs are invalid. Integer zero requires an explicit `AllowZero` entry
+  naming that column. For an absent scalar key, an optional `Generate`
+  callback such as `uuid.NewRandom` runs before insert. A generator and
+  `AllowZero` cannot be combined. Assign all composite key fields explicitly.
+  Database-generated identity keys and SQL expression types such as `bun.Safe`
+  are unsupported as keys. If more than one row matches the complete scoped
+  key, `Get` returns `ErrMultipleRows`.
+- Obtain scope data from authenticated application context. With no configured
+  scopes the repository is unscoped. Missing or blank required data, an
+  unknown selected scope, `WithoutDefaultScopes` on a scoped repository, or
+  an insert with the wrong owner returns `ErrRequiredScope`. Each owner must
+  be a string or UUID. Supply it on the inserted model. Create binds the
+  validated key and owner before model hooks run and checks them again on
+  the returned row. A changed key or owner fails the checked write.
+- `List` returns rows and the matching total. Pass `SelectPaginate` for an
+  explicit page. Keyed lists append the full primary key in Bun order to
+  break ties. For keyless projections choose a deterministic order in the
+  caller. Criteria and Bun hooks are trusted application code. Keep column
+  allowlists and query callbacks under application control.
+- `Patch.Columns` assigns only the named mutable fields, including zero
+  values. Primary keys, owners, skipped fields and the active revision
+  column cannot be assigned. A revision guard requires a nonnegative integer
+  that can be incremented. The update checks owner, key and revision in one
+  statement and increments the revision on success. Use
+  `IsSQLExpectedCountViolation` to handle a miss or stale write. A miss can
+  also mean the row is outside the authorized scope.
+
+#### Trusted SQL and transaction ownership
+
+Keep `TrustedSQL` in the data-access layer. It does not read scope context,
+parse SQL, or add predicates. Use one fixed statement per call with Bun
+placeholders for values. Never accept SQL fragments or identifiers from input.
+
+`TrustedSQL` checks the types of direct arguments and scan destinations for
+protected or malformed `encrypt` declarations before executing SQL. It returns
+`ErrInvalidModel` for such arguments and `ErrInvalidDestination` for such
+destinations. It cannot identify protected tables in SQL, values hidden behind
+interfaces or wrappers, or fields passed separately as scalars. Keep protected
+data on the checked repository path.
+
+```go
+func receiptCount(ctx context.Context, tx bun.Tx, queries repository.TrustedSQL, authorizedGroup string) (int, error) {
+    var total int
+    err := queries.ScanOneTx(ctx, tx, &total,
+        "SELECT count(*) FROM sample_receipts WHERE group_id = ?", authorizedGroup)
+    return total, err
+}
+```
+
+`Scan` takes a pointer to a slice and returns a fresh empty slice on a miss.
+`ScanOne` takes a pointer to a scalar or projection. Use `sql.NullString` or
+a nullable pointer for SQL NULL. Scalar results require one column. Check
+`IsRecordNotFound` for zero rows and `errors.Is(err, repository.ErrMultipleRows)`
+for extra rows. Each projection column must map to a distinct Bun field.
+Unmapped columns, duplicate field bindings and unsupported destination shapes
+return `ErrInvalidDestination`, including for empty result sets.
+Scan, iteration and close errors leave the destination unchanged. Legacy
+`Raw` and `RawTx` still scan slices of the repository model.
+
+`Exec` returns the driver result. For writes that must affect an exact number
+of rows, use `ExecExpected` or a keyed mutation. These standalone operations
+own a transaction through the count check. All new `Tx` methods require a
+live `bun.Tx` or `*bun.Tx` from the same Bun database. A pool is rejected.
+Return any error from `db.RunInTx` so the owner rolls back **all** provisional
+changes, including a write that affected too many rows. A borrowed operation
+never commits, rolls back or retries. The caller owns recovery after an
+uncertain commit.
+
+These capabilities have SQLite coverage. Verify dialect-specific behavior,
+including `RETURNING` and affected counts, before adopting another driver.
 
 ### Defining Models
 

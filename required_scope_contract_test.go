@@ -11,6 +11,7 @@ import (
 	repo "github.com/goliatone/go-repository-bun"
 	"github.com/google/uuid"
 	_ "github.com/mattn/go-sqlite3"
+	"github.com/stretchr/testify/require"
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/sqlitedialect"
 )
@@ -41,10 +42,11 @@ func scopeMust(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
-func rollbackScopeTx(t *testing.T, tx bun.Tx) {
+
+func scopeRollback(t *testing.T, tx bun.Tx) {
 	t.Helper()
 	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-		t.Error(err)
+		t.Errorf("rollback: %v", err)
 	}
 }
 
@@ -352,7 +354,7 @@ func TestRequiredScopeTransactionReuse(t *testing.T) {
 				c := groupContext("Group A")
 				tx, err := db.BeginTx(c, nil)
 				scopeMust(t, err)
-				defer rollbackScopeTx(t, tx)
+				defer scopeRollback(t, tx)
 				var handle bun.IDB = tx
 				if pointer {
 					handle = &tx
@@ -383,8 +385,8 @@ func TestRequiredScopeTransactionReuse(t *testing.T) {
 					}
 					result = tx.Commit()
 				}()
-				if recovered, ok := caught.(error); mode == "panic" && (!ok || !errors.Is(recovered, marker)) {
-					t.Fatalf("panic changed: %v", caught)
+				if mode == "panic" {
+					require.Same(t, marker, caught)
 				}
 				if mode == "error" && !errors.Is(result, marker) {
 					t.Fatal("error changed")
@@ -453,7 +455,7 @@ func TestRequiredScopeTransactionDeleteAndCreateRollback(t *testing.T) {
 	c := groupContext("Group A")
 	tx, err := db.BeginTx(c, nil)
 	scopeMust(t, err)
-	defer rollbackScopeTx(t, tx)
+	defer scopeRollback(t, tx)
 	created := &scopedResource{ID: uuid.New(), GroupID: "Group A", Name: "new-resource", Value: "new-opaque"}
 	_, err = r.CreateTx(c, tx, created)
 	scopeMust(t, err)

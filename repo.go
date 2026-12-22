@@ -111,6 +111,8 @@ type DefaultListPaginationConfigurer interface {
 }
 
 type repo[T any] struct {
+	legacyBlocked bool
+
 	db       *bun.DB
 	handlers ModelHandlers[T]
 	fields   map[reflect.Type][]ModelField
@@ -179,6 +181,24 @@ func NewRepositoryWithOptions[T any](db *bun.DB, handlers ModelHandlers[T], opts
 }
 
 func NewRepositoryWithConfig[T any](db *bun.DB, handlers ModelHandlers[T], dbOpts []Option, repoOpts ...RepoOption) Repository[T] {
+	return newLegacyRepository(db, handlers, false, dbOpts, repoOpts...)
+}
+
+func newLegacyRepository[T any](db *bun.DB, handlers ModelHandlers[T], must bool, dbOpts []Option, repoOpts ...RepoOption) *repo[T] {
+	// All legacy entry points converge here. Do not run options for models
+	// that cannot be used through this API.
+	if blocksLegacyModel(reflect.TypeFor[T]()) {
+		if must {
+			panic(legacyModelError())
+		}
+		return &repo[T]{db: db, handlers: handlers, legacyBlocked: true}
+	}
+	if must {
+		if err := validateRepositoryConfig(db, handlers); err != nil {
+			panic(err)
+		}
+	}
+
 	if db != nil {
 		for _, opt := range dbOpts {
 			if opt == nil {
@@ -215,36 +235,27 @@ func NewRepositoryWithConfig[T any](db *bun.DB, handlers ModelHandlers[T], dbOpt
 }
 
 func MustNewRepository[T any](db *bun.DB, handlers ModelHandlers[T]) Repository[T] {
-	if err := validateRepositoryConfig(db, handlers); err != nil {
-		panic(err)
-	}
-
-	return NewRepository(db, handlers)
+	return MustNewRepositoryWithOptions(db, handlers)
 }
 
 func MustNewRepositoryWithOptions[T any](db *bun.DB, handlers ModelHandlers[T], opts ...Option) Repository[T] {
-	if err := validateRepositoryConfig(db, handlers); err != nil {
-		panic(err)
-	}
-
-	return NewRepositoryWithOptions(db, handlers, opts...)
-}
-
-func MustNewRepositoryWithConfig[T any](db *bun.DB, handlers ModelHandlers[T], dbOpts []Option, repoOpts ...RepoOption) Repository[T] {
-	if err := validateRepositoryConfig(db, handlers); err != nil {
-		panic(err)
-	}
-
-	instance := NewRepositoryWithConfig(db, handlers, dbOpts, repoOpts...)
-	if validator, ok := instance.(Validator); ok {
-		if err := validator.Validate(); err != nil {
-			panic(err)
-		}
+	instance := newLegacyRepository(db, handlers, true, opts, WithDefaultListPagination(legacyDefaultListLimit, legacyDefaultListOffset))
+	if instance.deniesLegacy() {
+		panic(legacyModelError())
 	}
 	return instance
 }
 
+func MustNewRepositoryWithConfig[T any](db *bun.DB, handlers ModelHandlers[T], dbOpts []Option, repoOpts ...RepoOption) Repository[T] {
+	instance := newLegacyRepository(db, handlers, true, dbOpts, repoOpts...)
+	instance.MustValidate()
+	return instance
+}
+
 func (r *repo[T]) Validate() error {
+	if r.deniesLegacy() {
+		return legacyModelError()
+	}
 	if err := validateRepositoryConfig(r.db, r.handlers); err != nil {
 		return err
 	}
@@ -307,6 +318,9 @@ func (r *repo[T]) Raw(ctx context.Context, sql string, args ...any) ([]T, error)
 }
 
 func (r *repo[T]) RawTx(ctx context.Context, tx bun.IDB, sql string, args ...any) ([]T, error) {
+	if r.deniesLegacy() {
+		return nil, legacyModelError()
+	}
 	records := []T{}
 
 	if err := tx.NewRaw(sql, args...).Scan(ctx, &records); err != nil {
@@ -397,7 +411,11 @@ func (r *repo[T]) Get(ctx context.Context, criteria ...SelectCriteria) (T, error
 }
 
 func (r *repo[T]) GetTx(ctx context.Context, tx bun.IDB, criteria ...SelectCriteria) (T, error) {
-	record := r.handlers.NewRecord()
+	record, err := r.legacyRecord()
+	if err != nil {
+		var zero T
+		return zero, err
+	}
 	q := tx.NewSelect().Model(record)
 
 	q = r.applySelectScopes(ctx, q)
@@ -430,6 +448,9 @@ func (r *repo[T]) List(ctx context.Context, criteria ...SelectCriteria) ([]T, in
 }
 
 func (r *repo[T]) ListTx(ctx context.Context, tx bun.IDB, criteria ...SelectCriteria) ([]T, int, error) {
+	if r.deniesLegacy() {
+		return nil, 0, legacyModelError()
+	}
 	records := []T{}
 
 	q := tx.NewSelect().
@@ -463,8 +484,10 @@ func (r *repo[T]) Count(ctx context.Context, criteria ...SelectCriteria) (int, e
 }
 
 func (r *repo[T]) CountTx(ctx context.Context, tx bun.IDB, criteria ...SelectCriteria) (int, error) {
-	record := r.handlers.NewRecord()
-
+	record, err := r.legacyRecord()
+	if err != nil {
+		return 0, err
+	}
 	q := tx.NewSelect().
 		Model(record)
 
@@ -477,10 +500,8 @@ func (r *repo[T]) CountTx(ctx context.Context, tx bun.IDB, criteria ...SelectCri
 		return q
 	})
 
-	var total int
-	var err error
-
-	if total, err = q.Count(ctx); err != nil {
+	total, err := q.Count(ctx)
+	if err != nil {
 		return total, r.mapError(err)
 	}
 
@@ -492,6 +513,10 @@ func (r *repo[T]) Create(ctx context.Context, record T, criteria ...InsertCriter
 }
 
 func (r *repo[T]) CreateTx(ctx context.Context, tx bun.IDB, record T, criteria ...InsertCriteria) (T, error) {
+	if r.deniesLegacy(record) {
+		var zero T
+		return zero, legacyModelError()
+	}
 	id := r.handlers.GetID(record)
 	if id == uuid.Nil {
 		newID := uuid.New()
@@ -519,6 +544,9 @@ func (r *repo[T]) CreateMany(ctx context.Context, records []T, criteria ...Inser
 }
 
 func (r *repo[T]) CreateManyTx(ctx context.Context, tx bun.IDB, records []T, criteria ...InsertCriteria) ([]T, error) {
+	if r.deniesLegacy(records...) {
+		return nil, legacyModelError()
+	}
 	reorderByID, insertCriteria := splitInsertCriteriaForReturnOrder(criteria)
 	if len(records) == 0 {
 		return nil, nil
@@ -749,6 +777,10 @@ func (r *repo[T]) GetOrCreate(ctx context.Context, record T) (T, error) {
 }
 
 func (r *repo[T]) GetOrCreateTx(ctx context.Context, tx bun.IDB, record T) (T, error) {
+	if r.deniesLegacy(record) {
+		var zero T
+		return zero, legacyModelError()
+	}
 	existing, found, err := r.findExistingRecord(ctx, tx, record)
 	if err != nil {
 		var zero T
@@ -849,6 +881,9 @@ func (r *repo[T]) defaultIdentifierOption(value string) IdentifierOption {
 
 func (r *repo[T]) GetByIdentifierTx(ctx context.Context, tx bun.IDB, identifier string, criteria ...SelectCriteria) (T, error) {
 	var zero T
+	if r.legacyBlocked {
+		return zero, legacyModelError()
+	}
 	var lastErr error
 
 	options := r.resolveIdentifierOptions(identifier)
@@ -863,6 +898,9 @@ func (r *repo[T]) GetByIdentifierTx(ctx context.Context, tx bun.IDB, identifier 
 		}
 
 		record := r.handlers.NewRecord()
+		if r.deniesLegacy(record) {
+			return zero, legacyModelError()
+		}
 
 		q := tx.NewSelect().Model(record)
 		q = r.applySelectScopes(ctx, q)
@@ -899,6 +937,10 @@ func (r *repo[T]) Update(ctx context.Context, record T, criteria ...UpdateCriter
 }
 
 func (r *repo[T]) UpdateTx(ctx context.Context, tx bun.IDB, record T, criteria ...UpdateCriteria) (T, error) {
+	if r.deniesLegacy(record) {
+		var zero T
+		return zero, legacyModelError()
+	}
 	q := tx.NewUpdate().Model(record)
 
 	q = r.applyUpdateScopes(ctx, q)
@@ -931,6 +973,9 @@ func (r *repo[T]) UpdateMany(ctx context.Context, records []T, criteria ...Updat
 }
 
 func (r *repo[T]) UpdateManyTx(ctx context.Context, tx bun.IDB, records []T, criteria ...UpdateCriteria) ([]T, error) {
+	if r.deniesLegacy(records...) {
+		return nil, legacyModelError()
+	}
 	reorderByID, updateCriteria := splitUpdateCriteriaForReturnOrder(criteria)
 	if len(records) == 0 {
 		return nil, nil
@@ -979,6 +1024,10 @@ func (r *repo[T]) Upsert(ctx context.Context, record T, criteria ...UpdateCriter
 }
 
 func (r *repo[T]) UpsertTx(ctx context.Context, tx bun.IDB, record T, criteria ...UpdateCriteria) (T, error) {
+	if r.deniesLegacy(record) {
+		var zero T
+		return zero, legacyModelError()
+	}
 	existing, found, err := r.findExistingRecord(ctx, tx, record)
 	if err != nil {
 		var zero T
@@ -998,6 +1047,9 @@ func (r *repo[T]) UpsertMany(ctx context.Context, records []T, criteria ...Updat
 }
 
 func (r *repo[T]) UpsertManyTx(ctx context.Context, tx bun.IDB, records []T, criteria ...UpdateCriteria) ([]T, error) {
+	if r.deniesLegacy(records...) {
+		return nil, legacyModelError()
+	}
 	var upsertedRecords []T
 
 	for _, record := range records {
@@ -1064,6 +1116,9 @@ func (r *repo[T]) Delete(ctx context.Context, record T) error {
 }
 
 func (r *repo[T]) DeleteTx(ctx context.Context, tx bun.IDB, record T) error {
+	if r.deniesLegacy(record) {
+		return legacyModelError()
+	}
 	q := tx.NewDelete().Model(record).WherePK()
 
 	q = r.applyDeleteScopes(ctx, q)
@@ -1085,6 +1140,9 @@ func (r *repo[T]) DeleteWhere(ctx context.Context, criteria ...DeleteCriteria) e
 }
 
 func (r *repo[T]) DeleteWhereTx(ctx context.Context, tx bun.IDB, criteria ...DeleteCriteria) error {
+	if r.legacyBlocked {
+		return legacyModelError()
+	}
 	if !r.allowFullTableDelete && !hasDeleteCriteria(criteria) {
 		return errors.NewValidation(
 			"repository: unsafe delete prevented",
@@ -1096,6 +1154,9 @@ func (r *repo[T]) DeleteWhereTx(ctx context.Context, tx bun.IDB, criteria ...Del
 	}
 
 	record := r.handlers.NewRecord()
+	if r.deniesLegacy(record) {
+		return legacyModelError()
+	}
 	q := tx.NewDelete().Model(record)
 
 	q = r.applyDeleteScopes(ctx, q)
@@ -1122,6 +1183,9 @@ func (r *repo[T]) ForceDelete(ctx context.Context, record T) error {
 }
 
 func (r *repo[T]) ForceDeleteTx(ctx context.Context, tx bun.IDB, record T) error {
+	if r.deniesLegacy(record) {
+		return legacyModelError()
+	}
 	q := tx.NewDelete().Model(record).WherePK().ForceDelete()
 
 	q = r.applyDeleteScopes(ctx, q)

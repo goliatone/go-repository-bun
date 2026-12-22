@@ -295,6 +295,89 @@ If resolver criteria are used, the repository appends a stable `id ASC` tie brea
 
 `WithRecordLookupResolver` is type checked against the repository model type. Mismatches fail validation and will fail `Upsert*`/`GetOrCreate*` fast if not validated explicitly.
 
+### Checked field encryption on SQLite
+
+Use a checked repository for models with an `encrypt` tag. Legacy constructors
+allow absent tags and the exact skip tag `encrypt:"-"`. A protected or malformed
+declaration blocks legacy data methods, including raw and transaction calls.
+Validate at startup or use a Must constructor to fail immediately.
+
+The application supplies a generated mapper, a field codec and a trusted
+`ScopeProvider`. Resolve exactly one authorized namespace and group per
+operation from the caller's identity. Deny missing or ambiguous authority.
+The following example maps one searchable string to a private storage row.
+
+```go
+type Patient struct {
+    ID    [16]byte
+    Group *string
+    MRN   *string `encrypt:"true,key=identity,searchable,index=mrn_idx"`
+    Note  string
+}
+
+type patientRow struct {
+    ID        [16]byte `bun:"id"`
+    Namespace string   `bun:"namespace"`
+    Group     string   `bun:"group"`
+    AssignMRN bool     `bun:"-"`
+    MRN       []byte   `bun:"mrn"`
+    MRNIndex  []byte   `bun:"mrn_idx"`
+    Note      string   `bun:"note"`
+}
+
+func patients(ctx context.Context, client repository.Client,
+    mapper repository.Mapper[Patient, patientRow], scope repository.ScopeProvider,
+) (repository.ProtectedRepository[Patient], error) {
+    handlers := repository.ModelHandlers[Patient]{NewRecord: func() Patient { return Patient{} }}
+    binding := repository.StorageBinding[Patient, patientRow]{
+        Mapper: mapper,
+        Storage: repository.StorageMapping{
+            Table: "patients", Model: "patient.v1",
+            Fields: []repository.StorageField{{
+                Path: "MRN", ID: "mrn.v1", Column: "mrn",
+                Normalizer: "exact.v1", Max: 1 << 20,
+            }},
+        },
+    }
+    return repository.NewRepositoryFromClient(ctx, client, handlers, binding, scope)
+}
+```
+
+1. Prepare the migration with `repository.DescribeProtectedStorage[Patient, patientRow](binding.Storage)`.
+   Review and freeze its output. Install `repository.StoreMarkerDDL` once, apply
+   `TableSQL` and each entry in `IndexSQL`, then record the table name and
+   `Fingerprint` in `bun_protected_stores(store, fingerprint)` in the migration.
+   Constructors check the schema and marker. Never refresh them at startup.
+2. Pass the generated mapper adapter to `patients`. For a separate Bun DB and
+   codec, use `repository.NewProtectedRepository(ctx, db, codec, handlers, binding, scope)`.
+   The caller owns both resources. The mapper must implement `repository.MRNIndexer`
+   for lookup, delegating to the same namespace-bound index helper as writes.
+3. Try an exact lookup in a fresh store. An omitted group comes from the
+   scope. The returned record includes the generated UUID.
+
+```go
+func createAndFind(ctx context.Context, r repository.ProtectedRepository[Patient]) (Patient, error) {
+    value := "0012a"
+    if _, err := r.Create(ctx, Patient{MRN: &value}); err != nil {
+        return Patient{}, err
+    }
+    return r.FindEqual(ctx, repository.MRNField, value)
+}
+```
+
+The two calls above are independent. To make them atomic, use `CreateTx` and
+`FindEqualTx` inside the same Bun transaction and return any error to its
+owner for rollback. Two exact matches return `ErrProtectedAmbiguous`. More
+than two scoped candidates return `ErrProtectedOverflow` before decoding.
+
+Use `UpdateSelected` with `repository.Selection{}` for ordinary fields only,
+`{MRN: true}` for the protected pair or `{MRN: true, Clear: true}` to clear it.
+Ownership is immutable. Use `repository.ProtectedPage{OrderBy: "Note", Limit: 10}`
+with `List` for a deterministic page. Both `List` and `Count` authenticate
+every visible row for the total. Any failure discards the entire result.
+The checked interface omits arbitrary criteria, raw SQL, relations, bulk
+operations, upserts and caching.
+
 ### Basic Operations
 
 ```go
@@ -579,6 +662,12 @@ err = tx.Commit()
 ```
 
 ### Raw Queries
+
+This example is for untagged models. Direct Bun and `database/sql` handles,
+callbacks, imports and older binaries can bypass the repository checks.
+Restrict direct access to enrolled tables and fence incompatible writers.
+Checked data statements use bound driver arguments outside Bun query hooks.
+Keep query arguments and returned plaintext out of logs and traces.
 
 ```go
 // Execute raw SQL queries

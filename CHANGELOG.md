@@ -1,10 +1,28 @@
 # Changelog
 
-# [unreleased]
+# [0.17.0](https://github.com/goliatone/go-repository-bun/compare/v0.16.2...v0.17.0) - (2026-12-22)
+
+## <!-- 1 -->🐛 Bug Fixes
+
+- Stop failed releases and publish branch and tag atomically ([775c919](https://github.com/goliatone/go-repository-bun/commit/775c919c19194267237dffdbab943b9e4ccd5507))  - (goliatone)
+
+## <!-- 16 -->➕ Add
+
+- Add checked field encryption and guard tagged Bun repository operations ([c1d9b4f](https://github.com/goliatone/go-repository-bun/commit/c1d9b4f398f213dd9ca47f71c3b7f95304b4512e))  - (goliatone)
+
+## <!-- 7 -->⚙️ Miscellaneous Tasks
+
+- Update tests ([c2d143c](https://github.com/goliatone/go-repository-bun/commit/c2d143ce7abddceecd0636e80e71f84bf0b76bc0))  - (goliatone)
+
+# [0.16.2](https://github.com/goliatone/go-repository-bun/compare/v0.16.1...v0.16.2) - (2026-10-15)
 
 ## <!-- 1 -->🐛 Bug Fixes
 
 - Preserve scopes ([d0ec5e6](https://github.com/goliatone/go-repository-bun/commit/d0ec5e6c4ea90bb52bcf3b1158aa2c6369e96fdc))  - (goliatone)
+
+## <!-- 12 -->🔖 Releases
+
+- V0.16.2 ([7b974a5](https://github.com/goliatone/go-repository-bun/commit/7b974a55ba7ca8bb5697ba5dd5bbe1cc28f71ec4))  - (goliatone)
 
 # [0.16.1](https://github.com/goliatone/go-repository-bun/compare/v0.16.0...v0.16.1) - (2026-06-02)
 

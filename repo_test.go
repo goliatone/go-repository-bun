@@ -1633,7 +1633,8 @@ func TestRepository_RecordLookupResolver_RespectsSelectScopes(t *testing.T) {
 	_, err = userRepo.CreateTx(ctx, db, otherUser)
 	require.NoError(t, err)
 
-	updatedAt := time.Now()
+	// Bun serializes SQLite timestamps with microsecond precision.
+	updatedAt := time.Now().Truncate(time.Microsecond)
 	scopeCtx := WithScopeData(ctx, tenantScope, tenantCompany.ID)
 	upserted, err := userRepo.Upsert(scopeCtx, &TestUser{
 		Name:      tenantUser.Name,

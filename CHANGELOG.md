@@ -1,10 +1,41 @@
 # Changelog
 
+# [0.18.0](https://github.com/goliatone/go-repository-bun/compare/v0.17.0...v0.18.0) - (2026-12-22)
+
+## <!-- 0 -->🚀 Features
+
+- Add scoped keyed repositories, trusted SQL and checked mutations ([28db806](https://github.com/goliatone/go-repository-bun/commit/28db8061b69f579d1622df19090cdb528d2e4dfa))  - (goliatone)
+
+## <!-- 1 -->🐛 Bug Fixes
+
+- Enforce protected model checks across repository capabilities ([56127b7](https://github.com/goliatone/go-repository-bun/commit/56127b7622611bcda74989444ecb67f04dc460cd))  - (goliatone)
+- Run quality tools on Go 1.26 and preserve minimum-version checks ([aef813b](https://github.com/goliatone/go-repository-bun/commit/aef813b4df4e85ea721154a3420d98935eb15b82))  - (goliatone)
+- Guard scoped identity and SQL results and require patched Go ([5b33af6](https://github.com/goliatone/go-repository-bun/commit/5b33af6e7d7525d6e991c8ac93f5fd2bb2dfaa9d))  - (goliatone)
+
+## <!-- 29 -->👷 CI/CD
+
+- Update checkout and setup-go to the Node 24 actions ([0bc1643](https://github.com/goliatone/go-repository-bun/commit/0bc164327b638b36971f5bf95803d4a6ee78244a))  - (goliatone)
+- Test Go 1.26.0 compatibility and pin quality checks to 1.26.12 ([a548764](https://github.com/goliatone/go-repository-bun/commit/a5487641ae6ffa8ab8edb14a4b66789b1decf852))  - (goliatone)
+
+## <!-- 30 -->📝 Other
+
+- PR [#5](https://github.com/goliatone/go-repository-bun/pull/5): scoped keyed repositories, trusted SQL and checked writes ([e680141](https://github.com/goliatone/go-repository-bun/commit/e6801410f17cd0c3c8789b5949d1fd450ddcdeb1))  - (goliatone)
+- Merge main into scoped repository capabilities ([4d15568](https://github.com/goliatone/go-repository-bun/commit/4d1556845c44c1c083991d093c617a5e94c50a4d))  - (goliatone)
+
+## <!-- 6 -->🧪 Testing
+
+- Match Bun SQLite timestamp precision in scoped lookup ([9d20e74](https://github.com/goliatone/go-repository-bun/commit/9d20e74792930fd9b57fa81fab42c6b421d29dff))  - (goliatone)
+- Make scoped resolver timestamps deterministic on SQLite ([fae9200](https://github.com/goliatone/go-repository-bun/commit/fae920032d0e5fd4d4f09e4c0519ece6001595e7))  - (goliatone)
+
 # [0.17.0](https://github.com/goliatone/go-repository-bun/compare/v0.16.2...v0.17.0) - (2026-12-22)
 
 ## <!-- 1 -->🐛 Bug Fixes
 
 - Stop failed releases and publish branch and tag atomically ([775c919](https://github.com/goliatone/go-repository-bun/commit/775c919c19194267237dffdbab943b9e4ccd5507))  - (goliatone)
+
+## <!-- 12 -->🔖 Releases
+
+- V0.17.0 ([0d13710](https://github.com/goliatone/go-repository-bun/commit/0d13710442c436a545af54944e5ee263331bbe6a))  - (goliatone)
 
 ## <!-- 16 -->➕ Add
 

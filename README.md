@@ -21,14 +21,14 @@ A generic implementation of a data access layer using Go generics and [Bun ORM](
 
 ## Installation
 
-This revision requires **Go 1.26.0 or later**. Applications already declaring
-Go 1.26.0 or newer can keep their `go` directive. When upgrading from v0.17.0
-on an older Go version, update the module, workspace and builders as needed.
+The library supports **Go 1.23.4 or later**. The published v0.18.0 tag
+requires Go 1.26.0.
 
-Go 1.26.0 includes the fixes for [GO-2025-3849](https://pkg.go.dev/vuln/GO-2025-3849)
-and [GO-2025-4009](https://pkg.go.dev/vuln/GO-2025-4009). Later patches fix
-other standard library vulnerabilities. Build production binaries with a
-current security patch and scan them with your application's own toolchain.
+Use Go 1.23.4 for compatibility testing only. It is affected by
+[GO-2025-3849](https://pkg.go.dev/vuln/GO-2025-3849) and
+[GO-2025-4009](https://pkg.go.dev/vuln/GO-2025-4009). Build production
+binaries with a currently supported, patched Go toolchain and scan them
+with the application's own toolchain.
 
 ```sh
 go get github.com/goliatone/go-repository-bun
@@ -40,9 +40,9 @@ The `toolchain go1.26.12` directive suggests Go 1.26.12 when working in this
 module. Applications that import the library [select their own toolchain](https://go.dev/doc/toolchain).
 
 CI pins lint and quality checks to **Go 1.26.12**. A separate compatibility
-job runs `go test -mod=readonly ./...` on **Go 1.26.0** with toolchain
-switching disabled. To reproduce that job locally, run
-`GOWORK=off GOTOOLCHAIN=go1.26.0 go test -mod=readonly ./...`.
+job runs `go test -mod=readonly ./...` on **Go 1.23.4** with toolchain
+switching disabled. To reproduce that job locally, put Go 1.23.4 first
+on your PATH and run `GOWORK=off GOTOOLCHAIN=local go test -mod=readonly ./...`.
 
 Run the quality checks from the module root. The formatting tasks use the
 selected toolchain’s `gofmt`. Refresh the tools after changing Go versions.

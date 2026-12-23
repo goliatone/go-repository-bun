@@ -37,7 +37,7 @@ permissions:
   pull-requests: read
 
 env:
-  GO_MIN_VERSION: '1.26.0'
+  GO_MIN_VERSION: '1.23.4'
   GO_QUALITY_VERSION: '1.26.12'
   GOTOOLCHAIN: local
   GOWORK: 'off'

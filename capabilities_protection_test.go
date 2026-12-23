@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -51,7 +52,8 @@ func (s *taggedScanner) Scan(any) error {
 }
 
 func TestTrustedSQLRejectsProtectedModels(t *testing.T) {
-	ctx := t.Context()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
 	db := checkedDB(t, nil).DB()
 	calls := watchSQLite(t, db)
 	q, err := NewTrustedSQL(db)

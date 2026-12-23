@@ -1,6 +1,6 @@
 module github.com/goliatone/go-repository-bun
 
-go 1.26.0
+go 1.23.4
 
 toolchain go1.26.12
 

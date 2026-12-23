@@ -1,5 +1,11 @@
 # Changelog
 
+# [0.18.1](https://github.com/goliatone/go-repository-bun/compare/v0.18.0...v0.18.1) - (2026-12-23)
+
+## <!-- 1 -->🐛 Bug Fixes
+
+- Restore Go 1.23.4 compatibility for repository consumers ([6f1193c](https://github.com/goliatone/go-repository-bun/commit/6f1193ceabf0bb18a4a890b3c8199d125357e552))  - (goliatone)
+
 # [0.18.0](https://github.com/goliatone/go-repository-bun/compare/v0.17.0...v0.18.0) - (2026-12-22)
 
 ## <!-- 0 -->🚀 Features
@@ -11,6 +17,10 @@
 - Enforce protected model checks across repository capabilities ([56127b7](https://github.com/goliatone/go-repository-bun/commit/56127b7622611bcda74989444ecb67f04dc460cd))  - (goliatone)
 - Run quality tools on Go 1.26 and preserve minimum-version checks ([aef813b](https://github.com/goliatone/go-repository-bun/commit/aef813b4df4e85ea721154a3420d98935eb15b82))  - (goliatone)
 - Guard scoped identity and SQL results and require patched Go ([5b33af6](https://github.com/goliatone/go-repository-bun/commit/5b33af6e7d7525d6e991c8ac93f5fd2bb2dfaa9d))  - (goliatone)
+
+## <!-- 12 -->🔖 Releases
+
+- V0.18.0 ([2fc5cdc](https://github.com/goliatone/go-repository-bun/commit/2fc5cdcfc20bac351869937af128b134eabb7f9e))  - (goliatone)
 
 ## <!-- 29 -->👷 CI/CD
 
